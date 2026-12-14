@@ -1,0 +1,54 @@
+databases:
+  - name: social-26-v2-db
+    plan: free
+    databaseName: social26
+    user: social26
+
+services:
+  - type: web
+    name: social-26-v2-backend
+    runtime: docker
+    plan: free
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: ALLOW_RUNTIME_KEY_MUTATION
+        value: "false"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: social-26-v2-db
+          property: connectionString
+      - key: CORS_ORIGINS
+        value: https://social-26-v2-frontend.onrender.com
+      - key: WHISPER_MODEL
+        value: tiny
+      - key: WHISPER_THREADS
+        value: "2"
+      - key: FFMPEG_THREADS
+        value: "2"
+      - key: MAX_CONCURRENT_JOBS
+        value: "1"
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: GEMINI_API_KEY
+        sync: false
+
+  - type: web
+    name: social-26-v2-frontend
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm install && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_URL
+        value: https://social-26-v2-backend.onrender.com

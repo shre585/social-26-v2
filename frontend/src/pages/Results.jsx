@@ -11,6 +11,7 @@ import {
   Film,
   Gauge,
   Share2,
+  Tag,
   Trash2,
 } from 'lucide-react';
 import AIStatus from '../components/AIStatus';
@@ -245,10 +246,33 @@ export default function Results() {
           </p>
         )}
         {Array.isArray(results.keywords) && results.keywords.length > 0 && (
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
+          <div
+            style={{
+              padding: '0.75rem 0.95rem',
+              borderRadius: '12px',
+              border: '2px solid var(--border)',
+              backgroundColor: 'var(--surface)',
+              display: 'flex',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '0.45rem',
+            }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem', fontWeight: 800, color: 'var(--text-muted)', marginRight: '0.2rem' }}>
+              <Tag size={14} color="var(--color-caramel)" />
+              Main Keywords:
+            </span>
             {results.keywords.map((kw, i) => (
-              <span key={i} className="brutal-badge" style={{ fontSize: '0.76rem' }}>
-                #{String(kw).replace(/^#/, '')}
+              <span
+                key={i}
+                className="brutal-badge"
+                style={{
+                  fontSize: '0.78rem',
+                  backgroundColor: i < 2 ? 'var(--color-matcha)' : 'var(--color-latte)',
+                  color: '#1D110B',
+                }}
+              >
+                {String(kw).replace(/^#/, '')}
               </span>
             ))}
           </div>

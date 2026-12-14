@@ -17,6 +17,7 @@
   --border: var(--color-espresso);
   --border-width: 2.5px;
   --shadow: 5px 5px 0 var(--border);
+  --shadow-sm: 3px 3px 0 var(--border);
 
   --font-heading: 'Bricolage Grotesque', system-ui, sans-serif;
   --font-body: 'DM Sans', system-ui, sans-serif;
@@ -34,6 +35,7 @@
   --color-cream: #1D110B;
   --color-latte: #3E271D;
   --shadow: 5px 5px 0 #000000;
+  --shadow-sm: 3px 3px 0 #000000;
 }
 
 * {
@@ -46,14 +48,15 @@ body {
   font-family: var(--font-body);
   background-color: var(--bg);
   color: var(--text);
-  line-height: 1.5;
+  line-height: 1.55;
   background-image: radial-gradient(rgba(90, 58, 42, 0.14) 1.5px, transparent 1.5px);
   background-size: 24px 24px;
   -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
 }
 
 [data-theme="dark"] body {
-  background-image: radial-gradient(rgba(232, 210, 176, 0.1) 1.5px, transparent 1.5px);
+  background-image: radial-gradient(rgba(232, 210, 176, 0.09) 1.5px, transparent 1.5px);
 }
 
 h1, h2, h3, h4, h5 {
@@ -64,9 +67,36 @@ h1, h2, h3, h4, h5 {
 .brutal-card {
   background-color: var(--card-bg);
   border: var(--border-width) solid var(--border);
-  border-radius: 18px;
+  border-radius: 20px;
   box-shadow: var(--shadow);
-  padding: 1.5rem;
+  padding: 1.6rem;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.brutal-card-interactive:hover {
+  transform: translate(-2px, -2px);
+  box-shadow: 7px 7px 0 var(--border);
+}
+
+.studio-section {
+  border: 2px solid var(--border);
+  border-radius: 16px;
+  padding: 1.3rem;
+  background-color: var(--surface);
+  margin-bottom: 1.5rem;
+}
+
+.studio-step-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.4rem 0.9rem;
+  border-radius: 9999px;
+  border: 2px solid var(--border);
+  font-family: var(--font-heading);
+  font-weight: 800;
+  font-size: 0.82rem;
+  box-shadow: 2px 2px 0 var(--border);
 }
 
 .brutal-btn {
@@ -76,8 +106,8 @@ h1, h2, h3, h4, h5 {
   gap: 0.45rem;
   font-family: var(--font-heading);
   font-weight: 700;
-  font-size: 0.95rem;
-  padding: 0.65rem 1.2rem;
+  font-size: 0.94rem;
+  padding: 0.62rem 1.2rem;
   border: var(--border-width) solid var(--border);
   border-radius: 12px;
   background-color: var(--color-caramel);
@@ -85,12 +115,12 @@ h1, h2, h3, h4, h5 {
   box-shadow: 4px 4px 0 var(--border);
   cursor: pointer;
   text-decoration: none;
-  transition: transform 0.1s ease, box-shadow 0.1s ease, opacity 0.15s ease;
+  transition: transform 0.1s ease, box-shadow 0.1s ease, background-color 0.15s ease;
 }
 
 .brutal-btn:hover:not(:disabled) {
-  transform: translate(-1px, -1px);
-  box-shadow: 5px 5px 0 var(--border);
+  transform: translate(-1.5px, -1.5px);
+  box-shadow: 5.5px 5.5px 0 var(--border);
 }
 
 .brutal-btn:active:not(:disabled) {
@@ -112,7 +142,7 @@ h1, h2, h3, h4, h5 {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  padding: 0.25rem 0.65rem;
+  padding: 0.25rem 0.68rem;
   font-family: var(--font-heading);
   font-weight: 700;
   font-size: 0.78rem;
@@ -126,18 +156,52 @@ h1, h2, h3, h4, h5 {
 .brutal-input {
   width: 100%;
   font-family: var(--font-body);
-  font-size: 0.95rem;
+  font-size: 0.94rem;
   padding: 0.65rem 0.9rem;
-  background-color: var(--surface);
+  background-color: var(--bg);
   color: var(--text);
   border: 2px solid var(--border);
   border-radius: 12px;
-  box-shadow: 3px 3px 0 var(--border);
+  box-shadow: var(--shadow-sm);
   outline: none;
+  transition: border-color 0.15s ease, transform 0.1s ease;
 }
 
 .brutal-input:focus {
   border-color: var(--color-caramel);
+}
+
+/* Custom Neo-Brutalist Range Sliders */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 10px;
+  background: var(--color-latte);
+  border: 2px solid var(--border);
+  border-radius: 9999px;
+  outline: none;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--color-caramel);
+  border: 2.5px solid var(--border);
+  box-shadow: 2px 2px 0 var(--border);
+  cursor: pointer;
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--color-caramel);
+  border: 2.5px solid var(--border);
+  box-shadow: 2px 2px 0 var(--border);
+  cursor: pointer;
 }
 
 .marquee-container {
@@ -147,19 +211,19 @@ h1, h2, h3, h4, h5 {
   color: #FFFBF3;
   border-top: var(--border-width) solid var(--border);
   border-bottom: var(--border-width) solid var(--border);
-  padding: 0.55rem 0;
-  transform: rotate(-1deg);
-  margin: 1rem 0 2.25rem;
+  padding: 0.6rem 0;
+  transform: rotate(-0.8deg);
+  margin: 1.25rem 0 2.5rem;
 }
 
 .marquee-track {
   display: flex;
   width: max-content;
   white-space: nowrap;
-  animation: marqueeScroll 26s linear infinite;
+  animation: marqueeScroll 28s linear infinite;
   font-family: var(--font-heading);
   font-weight: 800;
-  font-size: 0.9rem;
+  font-size: 0.88rem;
   letter-spacing: 0.06em;
 }
 
@@ -203,7 +267,7 @@ h1, h2, h3, h4, h5 {
   50% { height: 100%; }
 }
 
-/* Hero Art CSS Illustration */
+/* Hero Art Illustration */
 .hero-art-container {
   position: relative;
   width: 100%;
@@ -299,6 +363,18 @@ h1, h2, h3, h4, h5 {
   background: #B8473F;
   color: #FFFBF3;
   transform: rotate(-6deg);
+}
+
+@media (max-width: 720px) {
+  .brutal-card {
+    padding: 1.15rem;
+    border-radius: 16px;
+  }
+  .hero-art-container {
+    transform: scale(0.84);
+    transform-origin: top center;
+    height: 295px;
+  }
 }
 
 :focus-visible {

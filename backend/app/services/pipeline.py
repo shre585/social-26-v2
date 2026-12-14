@@ -85,7 +85,7 @@ async def build_and_render_clips(
         for pid in platforms:
             spec = PLATFORM_SPECS.get(pid, PLATFORM_SPECS["instagram"])
             p_speed = validate_speed(platform_speeds.get(pid, clip_speed))
-            content_dict = compose_post(pid, c["title"], c["caption"], c.get("hashtags", []), tone=tone)
+            content_dict = compose_post(pid, c["title"], c["caption"], c.get("hashtags", []), tone=tone, key_points=c.get("key_points"))
             media_info = None
 
             if kind == "video":

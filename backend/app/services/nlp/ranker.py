@@ -1,10 +1,55 @@
 import re
 from typing import Any, Dict, List
-from app.services.nlp.analyzer import build_sentence_units
+from app.services.nlp.analyzer import (
+    STOPWORDS,
+    build_idf_map,
+    build_sentence_units,
+    extract_main_keywords,
+)
 
 
 def _clamp(val: float, lo: float = 0.0, hi: float = 1.0) -> float:
     return max(lo, min(hi, val))
+
+
+def _verify_clip_keywords(
+    raw_kws: List[Any],
+    clip_text: str,
+    idf_map: Dict[str, float],
+    limit: int = 5,
+) -> List[str]:
+    """
+    Validate candidate keywords against the actual spoken transcript inside the clip,
+    drop filler stopwords, and supplement with TF-IDF extracted topic concepts.
+    """
+    low_clip = clip_text.lower()
+    verified: List[str] = []
+    seen = set()
+
+    for kw in raw_kws or []:
+        if not isinstance(kw, str):
+            continue
+        cleaned = re.sub(r"\s+", " ", kw.strip().lstrip("#"))
+        if not cleaned or len(cleaned) < 3:
+            continue
+        words = [w.lower() for w in cleaned.split()]
+        if all(w in STOPWORDS for w in words):
+            continue
+        if cleaned.lower() in low_clip or any(len(w) >= 4 and w in low_clip for w in words):
+            if cleaned.lower() not in seen:
+                seen.add(cleaned.lower())
+                verified.append(cleaned)
+
+    if len(verified) < 3:
+        extracted = extract_main_keywords(clip_text, idf_map=idf_map, limit=limit)
+        for ek in extracted:
+            if ek.lower() not in seen:
+                seen.add(ek.lower())
+                verified.append(ek)
+            if len(verified) >= limit:
+                break
+
+    return verified[:limit]
 
 
 def _split_long_topic(
@@ -55,13 +100,17 @@ def validate_and_rank(
     max_clip_seconds: int = 60,
     max_clips: int = 5,
 ) -> List[Dict[str, Any]]:
-    """Snap AI/heuristic timestamps to sentence boundaries, score clips, deduplicate, and rank."""
+    """
+    Snap topic boundaries to complete sentences, verify main keywords inside each clip,
+    ground hashtags cleanly in verified keywords, score, deduplicate, and rank.
+    """
     if not segments or not raw_topics:
         return []
     if total_duration <= 0:
         total_duration = float(segments[-1]["end"])
 
     units = build_sentence_units(segments)
+    idf_map = build_idf_map(units)
     unit_starts = [u["start"] for u in units]
     unit_ends = [u["end"] for u in units]
     all_starts = sorted(set(unit_starts + [float(s["start"]) for s in segments]))
@@ -105,13 +154,24 @@ def validate_and_rank(
         words = clip_text.split()
         speech_cov = sum(max(0.0, min(end, float(s["end"])) - max(start, float(s["start"]))) for s in segs)
 
+        verified_kws = _verify_clip_keywords(t.get("keywords") or [], clip_text, idf_map=idf_map, limit=5)
+        verified_hashtags = [
+            "#" + "".join(w.capitalize() for w in re.sub(r"[^A-Za-z0-9\s]", "", k).split())
+            for k in verified_kws
+            if re.sub(r"[^A-Za-z0-9]", "", k)
+        ]
+        # Merge existing valid topic tags with verified keyword tags, keeping verified keywords first
+        raw_tags = t.get("hashtags") or []
+        merged_tags = list(dict.fromkeys(verified_hashtags + [tg for tg in raw_tags if tg and tg.lstrip("#").lower() not in STOPWORDS]))
+
         imp = _clamp(float(t.get("importance", 0.8)))
         conf = _clamp(float(t.get("confidence", 0.85)))
         topic_rel = 0.7 * imp + 0.3 * conf
         ctx_comp = 1.0 if (t.get("_sa") and t.get("_ea")) else 0.75
         tq = _clamp(speech_cov / max(1.0, dur))
-        kws = [k.lower() for k in (t.get("keywords") or []) if isinstance(k, str) and k.strip()]
-        kw_rel = _clamp(sum(1 for k in kws if k in clip_text.lower()) / len(kws), 0.3, 1.0) if kws else 0.65
+        low_clip = clip_text.lower()
+        kw_hits = sum(1 for k in verified_kws if any(w in low_clip for w in k.lower().split()))
+        kw_rel = _clamp(kw_hits / max(1, len(verified_kws)), 0.35, 1.0) if verified_kws else 0.55
         kps = t.get("key_points") or []
         sent_cnt = len([s for s in re.split(r"[.!?]+", clip_text) if len(s.strip()) > 6])
         exp_comp = _clamp((0.5 if len(words) >= 18 else 0.25) + (0.25 if sent_cnt >= 2 else 0.1) + (0.25 if len(kps) >= 2 else 0.1))
@@ -119,9 +179,13 @@ def validate_and_rank(
         scene_ch = 1.0 if any(abs(sc - start) <= 3.0 for sc in scenes) else 0.5
         dur_suit = 1.0 if min_clip_seconds <= dur <= max_clip_seconds else 0.7
 
-        score = round(0.28 * topic_rel + 0.16 * ctx_comp + 0.12 * tq + 0.10 * kw_rel + 0.12 * exp_comp + 0.08 * speech_act + 0.06 * scene_ch + 0.08 * dur_suit, 3)
+        score = round(
+            0.26 * topic_rel + 0.16 * ctx_comp + 0.15 * kw_rel + 0.11 * tq + 0.12 * exp_comp + 0.07 * speech_act + 0.05 * scene_ch + 0.08 * dur_suit,
+            3,
+        )
         ai_reason = (t.get("reason") or "").strip()
-        rationale = f"Quality {int(round(score * 100))}% (sentence-aligned, {len(words)} words, {dur:.1f}s)."
+        kw_preview = ", ".join(verified_kws[:3]) if verified_kws else "focused segment"
+        rationale = f"Quality {int(round(score * 100))}% (keywords: {kw_preview}; {len(words)} words, {dur:.1f}s)."
         candidates.append({
             "topic": t.get("topic", "Key Insight"), "subtopic": t.get("subtopic", ""),
             "start": round(start, 2), "end": round(end, 2), "duration": dur,
@@ -131,8 +195,8 @@ def validate_and_rank(
             "reason": f"{ai_reason} — {rationale}" if ai_reason else rationale,
             "quality_breakdown": {"topic_relevance": round(topic_rel, 2), "context_completeness": round(ctx_comp, 2), "keyword_relevance": round(kw_rel, 2)},
             "title": t.get("title", "Key Highlight"), "hook": t.get("hook", ""),
-            "caption": t.get("caption", ""), "hashtags": t.get("hashtags", []),
-            "keywords": t.get("keywords", []), "key_points": kps,
+            "caption": t.get("caption", ""), "hashtags": merged_tags[:8],
+            "keywords": verified_kws, "key_points": kps,
         })
 
     candidates.sort(key=lambda c: c["score"], reverse=True)

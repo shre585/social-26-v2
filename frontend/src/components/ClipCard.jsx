@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Clock, Flame, Layers } from 'lucide-react';
+import { Clock, Flame, Layers, Tag } from 'lucide-react';
 import { resolveApiUrl } from '../services/api';
 import CopyButton from './CopyButton';
 import ResultCard from './ResultCard';
@@ -16,15 +16,16 @@ export default function ClipCard({ jobId, kind = 'video', clip, platformsMeta = 
   const [activeTab, setActiveTab] = useState(platformIds[0] || 'carousel');
   const [livePreviewSpeed, setLivePreviewSpeed] = useState(clip.speed || 1.0);
   const [livePitch, setLivePitch] = useState(clip.preserve_pitch ?? true);
-  const [speedScope, setSpeedScope] = useState('platform'); // 'platform' | 'all'
+  const [speedScope, setSpeedScope] = useState('platform');
 
   const activePlatformData = activeTab !== 'carousel' ? clip.platforms?.[activeTab] : null;
   const activeMedia = activePlatformData?.media || null;
   const srtPath = `/api/download/${jobId}/${clip.id}/captions.srt`;
+  const qb = clip.quality_breakdown || {};
 
   return (
-    <article id={`clip-card-${clip.id}`} className="brutal-card" style={{ marginBottom: '1.75rem' }}>
-      {/* Clip Header */}
+    <article id={`clip-card-${clip.id}`} className="brutal-card" style={{ marginBottom: '1.85rem' }}>
+      {/* Header Row */}
       <div
         style={{
           display: 'flex',
@@ -35,8 +36,8 @@ export default function ClipCard({ jobId, kind = 'video', clip, platformsMeta = 
           marginBottom: '1rem',
         }}
       >
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.35rem' }}>
+        <div style={{ flex: '1 1 420px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap', marginBottom: '0.45rem' }}>
             <span className="brutal-badge" style={{ backgroundColor: 'var(--color-caramel)', color: '#FFFBF3' }}>
               {clip.id.toUpperCase()}
             </span>
@@ -48,7 +49,7 @@ export default function ClipCard({ jobId, kind = 'video', clip, platformsMeta = 
               {fmt(clip.start)} – {fmt(clip.end)} ({Math.round(clip.duration || clip.end - clip.start)}s)
             </span>
           </div>
-          <h3 style={{ fontSize: '1.3rem', fontWeight: 800, marginBottom: '0.25rem' }}>{clip.title}</h3>
+          <h3 style={{ fontSize: '1.35rem', fontWeight: 800, marginBottom: '0.25rem', lineHeight: 1.2 }}>{clip.title}</h3>
           {clip.hook && (
             <p style={{ color: 'var(--text-muted)', fontSize: '0.94rem', fontWeight: 600 }}>
               &ldquo;{clip.hook}&rdquo;
@@ -56,32 +57,63 @@ export default function ClipCard({ jobId, kind = 'video', clip, platformsMeta = 
           )}
         </div>
 
-        <span
-          className="brutal-badge"
-          style={{
-            backgroundColor: 'var(--color-berry)',
-            color: '#FFFBF3',
-            fontSize: '0.82rem',
-            padding: '0.35rem 0.8rem',
-          }}
-        >
-          <Flame size={14} />
-          {Math.round(clip.score || 80)}% SCORE
-        </span>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '0.35rem' }}>
+          <span
+            className="brutal-badge"
+            style={{
+              backgroundColor: 'var(--color-berry)',
+              color: '#FFFBF3',
+              fontSize: '0.84rem',
+              padding: '0.35rem 0.85rem',
+            }}
+          >
+            <Flame size={14} />
+            {Math.round((clip.score || 0.8) * (clip.score <= 1 ? 100 : 1))}% MATCH
+          </span>
+          {(qb.keyword_relevance || qb.topic_relevance) && (
+            <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 700 }}>
+              Topic {Math.round((qb.topic_relevance || 0.8) * 100)}% &bull; Keywords {Math.round((qb.keyword_relevance || 0.8) * 100)}%
+            </span>
+          )}
+        </div>
       </div>
 
-      {/* Keywords */}
+      {/* Topic-Verified Main Keywords Bar */}
       {Array.isArray(clip.keywords) && clip.keywords.length > 0 && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginBottom: '1.1rem' }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '0.45rem',
+            padding: '0.65rem 0.85rem',
+            borderRadius: '12px',
+            border: '2px solid var(--border)',
+            backgroundColor: 'var(--surface)',
+            marginBottom: '1.15rem',
+          }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.78rem', fontWeight: 800, color: 'var(--text-muted)', marginRight: '0.25rem' }}>
+            <Tag size={14} color="var(--color-caramel)" />
+            Topic Keywords:
+          </span>
           {clip.keywords.map((kw, i) => (
-            <span key={i} className="brutal-badge" style={{ fontSize: '0.75rem', backgroundColor: 'var(--surface)' }}>
-              #{String(kw).replace(/^#/, '')}
+            <span
+              key={i}
+              className="brutal-badge"
+              style={{
+                fontSize: '0.76rem',
+                backgroundColor: i === 0 ? 'var(--color-matcha)' : 'var(--color-latte)',
+                color: '#1D110B',
+              }}
+            >
+              {kw}
             </span>
           ))}
         </div>
       )}
 
-      {/* Platform & Carousel Tabs */}
+      {/* Platform & Carousel Selector */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1.15rem' }}>
         {platformIds.map((pid) => {
           const meta = platformsMeta[pid] || {};
@@ -92,10 +124,13 @@ export default function ClipCard({ jobId, kind = 'video', clip, platformsMeta = 
               type="button"
               onClick={() => setActiveTab(pid)}
               className={`brutal-btn ${selected ? '' : 'brutal-btn-secondary'}`}
-              style={{ padding: '0.42rem 0.85rem', fontSize: '0.85rem' }}
+              style={{ padding: '0.42rem 0.85rem', fontSize: '0.84rem' }}
             >
               <span>{meta.emoji || '✨'}</span>
               <span>{meta.label || pid}</span>
+              {meta.aspect && (
+                <span style={{ opacity: 0.78, fontSize: '0.72rem' }}>({meta.aspect})</span>
+              )}
             </button>
           );
         })}
@@ -105,15 +140,15 @@ export default function ClipCard({ jobId, kind = 'video', clip, platformsMeta = 
             type="button"
             onClick={() => setActiveTab('carousel')}
             className={`brutal-btn ${activeTab === 'carousel' ? '' : 'brutal-btn-secondary'}`}
-            style={{ padding: '0.42rem 0.85rem', fontSize: '0.85rem' }}
+            style={{ padding: '0.42rem 0.85rem', fontSize: '0.84rem' }}
           >
             <Layers size={15} />
-            <span>Carousel Cards ({clip.carousel_slides.length})</span>
+            <span>Carousel ({clip.carousel_slides.length})</span>
           </button>
         )}
       </div>
 
-      {/* Carousel Tab */}
+      {/* Content Panel */}
       {activeTab === 'carousel' ? (
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem', flexWrap: 'wrap', gap: '0.5rem' }}>

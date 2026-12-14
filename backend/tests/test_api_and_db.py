@@ -375,10 +375,48 @@ def test_video_pipeline_and_speed_endpoint():
         pipeline_mod.transcribe_audio_detailed = orig_transcribe
 
 
+def test_topic_keyword_extraction_and_cutting():
+    from app.services.nlp.analyzer import analyze_transcript_heuristic
+    from app.services.nlp.formatter import compose_post
+    from app.services.nlp.ranker import validate_and_rank
+
+    multi_topic_segments = [
+        {"start": 0.0, "end": 8.0, "text": "Today we are using PostgreSQL databases with connection pooling and indexing strategies."},
+        {"start": 8.0, "end": 16.0, "text": "PostgreSQL connection pooling prevents memory exhaustion under concurrent queries."},
+        {"start": 17.5, "end": 26.0, "text": "Next, let us talk about aerobic photosynthesis inside plant chloroplasts."},
+        {"start": 26.0, "end": 35.0, "text": "Chlorophyll molecules absorb sunlight photons to drive glucose synthesis cleanly."},
+    ]
+    analysis = analyze_transcript_heuristic(
+        multi_topic_segments, tone="educational", language="english",
+        min_clip_seconds=12, max_clip_seconds=25, max_clips=4,
+    )
+    clips = validate_and_rank(
+        analysis["topics"], multi_topic_segments, total_duration=35.0,
+        scenes=[17.0], min_clip_seconds=12, max_clip_seconds=25, max_clips=4,
+    )
+    assert len(clips) == 2, f"Expected 2 clean topic cuts, got {len(clips)}: {clips}"
+
+    bad_fillers = {"using", "let", "next", "today", "talk", "important"}
+    for c in clips:
+        kws_low = {w.lower() for k in c["keywords"] for w in k.split()}
+        assert not (kws_low & bad_fillers), f"Filler keyword leaked: {c['keywords']}"
+
+    clip1_kw_text = " ".join(clips[0]["keywords"]).lower()
+    clip2_kw_text = " ".join(clips[1]["keywords"]).lower()
+    assert "postgresql" in clip1_kw_text or "pooling" in clip1_kw_text, clips[0]
+    assert "photosynthesis" in clip2_kw_text or "chlorophyll" in clip2_kw_text or "chloroplasts" in clip2_kw_text, clips[1]
+
+    # Non-tech biology clip must not get #Coding injected
+    bio_post = compose_post("linkedin", clips[1]["title"], clips[1]["caption"], clips[1]["hashtags"], key_points=clips[1]["key_points"])
+    assert "#Coding" not in bio_post["hashtags"], bio_post["hashtags"]
+    print("[PASS] Topic-first keyword extraction, filler removal, and clean domain clip cutting")
+
+
 if __name__ == "__main__":
     test_database_url_normalization_and_crud()
     test_cors_and_security_guards()
     test_speed_filters_and_ffmpeg()
+    test_topic_keyword_extraction_and_cutting()
     test_end_to_end_text_pipeline_and_zip()
     test_video_pipeline_and_speed_endpoint()
     print("\nALL BACKEND TESTS PASSED!")

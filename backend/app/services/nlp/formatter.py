@@ -1,5 +1,5 @@
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 PLATFORM_SPECS: Dict[str, Dict[str, Any]] = {
     "instagram": {
@@ -19,21 +19,21 @@ PLATFORM_SPECS: Dict[str, Dict[str, Any]] = {
     "youtube_long": {
         "id": "youtube_long", "label": "YouTube Video", "emoji": "📺", "aspect": "16:9",
         "width": 1920, "height": 1080, "max_seconds": 3600,
-        "caption_limit": 5000, "title_limit": 100, "post_limit": 5000, "hashtag_limit": 3,
+        "caption_limit": 5000, "title_limit": 100, "post_limit": 5000, "hashtag_limit": 5,
         "best_times": ["Thu-Fri 3-5 PM", "Sat 10 AM"],
         "tip": "Optimize for search keywords and add chapter timestamps in the description.",
     },
     "facebook": {
         "id": "facebook", "label": "Facebook Reels", "emoji": "👥", "aspect": "4:5",
         "width": 1080, "height": 1350, "max_seconds": 120,
-        "caption_limit": 2200, "title_limit": 100, "post_limit": 2200, "hashtag_limit": 3,
+        "caption_limit": 2200, "title_limit": 100, "post_limit": 2200, "hashtag_limit": 4,
         "best_times": ["Wed-Fri 1-4 PM"],
         "tip": "Focus on relatable or educational storytelling that sparks comment debates.",
     },
     "x": {
         "id": "x", "label": "X (Twitter)", "emoji": "🐦", "aspect": "16:9",
         "width": 1280, "height": 720, "max_seconds": 140,
-        "caption_limit": 280, "title_limit": 70, "post_limit": 280, "hashtag_limit": 2,
+        "caption_limit": 280, "title_limit": 70, "post_limit": 280, "hashtag_limit": 3,
         "best_times": ["Mon-Fri 8-10 AM", "Wed 12-2 PM"],
         "tip": "Punchy one-liner or contrarian hook performs best for retweets.",
     },
@@ -47,19 +47,19 @@ PLATFORM_SPECS: Dict[str, Dict[str, Any]] = {
     "linkedin": {
         "id": "linkedin", "label": "LinkedIn Post", "emoji": "💼", "aspect": "1:1",
         "width": 1080, "height": 1080, "max_seconds": 120,
-        "caption_limit": 3000, "title_limit": 100, "post_limit": 3000, "hashtag_limit": 4,
+        "caption_limit": 3000, "title_limit": 100, "post_limit": 3000, "hashtag_limit": 5,
         "best_times": ["Tue-Thu 8-10 AM", "Wed 12 PM"],
         "tip": "Professional takeaway for founders, engineers, and executives ending with a reflective question.",
     },
 }
 
-GENERIC_BACKUP_TAGS = ["#Tech", "#Learn", "#Coding", "#Innovation", "#Growth", "#Tutorial", "#Creator"]
+NEUTRAL_BACKUP_TAGS = ["#KeyTakeaways", "#Highlights", "#Insights"]
 
 
 def to_camel_case_hashtag(tag: str) -> str:
     cleaned = re.sub(r"[^\w\s]", "", tag).strip()
     if not cleaned:
-        return "#Content"
+        return ""
     return "#" + "".join(w.capitalize() for w in cleaned.split())
 
 
@@ -73,11 +73,12 @@ def normalize_hashtags(raw_tags: List[str], platform_id: str) -> List[str]:
         seen.add("#shorts")
     for tag in raw_tags:
         norm = to_camel_case_hashtag(tag)
-        if norm.lower() not in seen and len(norm) > 1:
+        if norm and len(norm) > 2 and norm.lower() not in seen:
             seen.add(norm.lower())
             result.append(norm)
-    for backup in GENERIC_BACKUP_TAGS:
-        if len(result) >= 5:
+    # Only backfill domain-neutral tags if fewer than 2 topic tags exist
+    for backup in NEUTRAL_BACKUP_TAGS:
+        if len(result) >= min(2, limit):
             break
         if backup.lower() not in seen:
             seen.add(backup.lower())
@@ -97,14 +98,22 @@ def get_tone_cta(tone: str) -> str:
         return "What stood out most to you in this breakdown? Tell us below."
     if t == "inspirational":
         return "Keep building and share this with someone who needs the spark today."
-    return "Bookmark this for your next project and follow for more tutorials! 📌"
+    return "Bookmark this breakdown and follow for more insights! 📌"
 
 
-def compose_post(platform_id: str, title: str, caption: str, hashtags: List[str], tone: str = "educational") -> Dict[str, Any]:
+def compose_post(
+    platform_id: str,
+    title: str,
+    caption: str,
+    hashtags: List[str],
+    tone: str = "educational",
+    key_points: Optional[List[str]] = None,
+) -> Dict[str, Any]:
     spec = PLATFORM_SPECS.get(platform_id, PLATFORM_SPECS["instagram"])
     tags = normalize_hashtags(hashtags, platform_id)
     tag_str = " ".join(tags)
     cta = get_tone_cta(tone)
+    bullets = [p.strip() for p in (key_points or []) if isinstance(p, str) and p.strip()][:3]
 
     if platform_id == "instagram":
         text = f"{title}\n\n{caption}\n\n{cta}\n\n.\n.\n{tag_str}"
@@ -115,7 +124,8 @@ def compose_post(platform_id: str, title: str, caption: str, hashtags: List[str]
         return {"title": yt_title, "caption": caption[:spec["caption_limit"]], "hashtags": tags, "description": f"{caption}\n\n{tag_str}", "text": text, "char_limit": spec["post_limit"]}
     if platform_id == "youtube_long":
         yt_title = title[:100]
-        desc = f"{caption}\n\nKey Takeaways:\n• Core breakdown & mechanics\n• Practical implementation\n\n{tag_str}"
+        kp_block = "\n".join(f"• {b}" for b in bullets) if bullets else "• Core topic breakdown & actionable takeaways"
+        desc = f"{caption}\n\nKey Takeaways:\n{kp_block}\n\n{tag_str}"
         return {"title": yt_title, "caption": caption, "hashtags": tags, "description": desc, "text": f"{yt_title}\n\n{desc}", "char_limit": spec["post_limit"]}
     if platform_id == "facebook":
         return {"title": title[:spec["title_limit"]], "caption": caption[:spec["caption_limit"]], "hashtags": tags, "description": None, "text": f"{title}\n\n{caption}\n\n{cta}\n\n{tag_str}", "char_limit": spec["post_limit"]}
@@ -125,17 +135,20 @@ def compose_post(platform_id: str, title: str, caption: str, hashtags: List[str]
         body = f"{title}: {caption}" if len(title) < 50 else caption
         if len(body) > max_body:
             body = body[:max_body - 3] + "..."
-        return {"title": title[:spec["title_limit"]], "caption": body, "hashtags": tags[:2], "description": None, "text": f"{body}{tag_suffix}", "char_limit": 280}
+        return {"title": title[:spec["title_limit"]], "caption": body, "hashtags": tags[:spec["hashtag_limit"]], "description": None, "text": f"{body}{tag_suffix}", "char_limit": 280}
     if platform_id == "snapchat":
         short_cap = caption if len(caption) <= 75 else (title if len(title) <= 75 else caption[:72] + "...")
         return {"title": title[:spec["title_limit"]], "caption": short_cap, "hashtags": tags, "description": None, "text": f"{short_cap} {tag_str}", "char_limit": 80}
     if platform_id == "linkedin":
+        kp_lines = [f"• {b}" for b in bullets] if bullets else [
+            "• Distills the central concept into immediately usable principles.",
+            "• Focuses directly on high-signal takeaways verified from this segment.",
+        ]
         lines = [
             f"💡 {title.upper()}", "", caption, "",
-            "Key takeaways:",
-            "• Modular, well-structured ideas accelerate learning and execution.",
-            "• Turning dense recordings into focused clips bridges raw knowledge and reach.",
-            "", "How are you applying this in your workflows? Share below.", "", tag_str,
+            "Key Takeaways:",
+            *kp_lines,
+            "", "How are you applying these insights? Share your perspective below.", "", tag_str,
         ]
         return {"title": title[:spec["title_limit"]], "caption": caption, "hashtags": tags, "description": None, "text": "\n".join(lines), "char_limit": spec["post_limit"]}
     return {"title": title, "caption": caption, "hashtags": tags, "description": None, "text": f"{title}\n\n{caption}\n\n{tag_str}", "char_limit": 2000}

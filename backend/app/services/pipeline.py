@@ -244,7 +244,10 @@ async def run_pipeline(
             warning: Optional[str] = stt_warning
             if segments:
                 update_job_progress(job_id, "analyze", 45, f"Analyzing context & topics ({purpose.upper()} mode)...")
-                analysis, ana_warn = await analyze_transcript(segments, purpose, tone, language, min_clip_seconds, max_clip_seconds, max_clips)
+                analysis, ana_warn = await analyze_transcript(
+                    segments, purpose, tone, language, min_clip_seconds, max_clip_seconds, max_clips,
+                    source_filename=str(job.get("filename") or ""),
+                )
                 raw_topics = analysis.get("topics", [])
                 summary = analysis.get("summary", "Automated content breakdown.")
                 keywords = analysis.get("keywords", [])

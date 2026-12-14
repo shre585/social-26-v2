@@ -7,12 +7,15 @@ from app.services.ai_providers import AITopicAnalysisResponse, ProviderError, ge
 logger = logging.getLogger("repurposer.analysis")
 
 SYSTEM_PROMPT = """You are an elite video editor, curriculum analyst, and social media strategist.
-Your task is to analyze a timestamped transcript using a strict TOPIC -> MAIN KEYWORDS -> CLIP CUT workflow:
+Analyze the source title and timestamped transcript to produce topic-grounded, high-signal clips:
 
-1. Identify each distinct topic and extract its 3-5 core domain keywords/keyphrases (real concepts, nouns, methods, or named entities—NEVER generic filler words like "using", "let", "next", "today", "video").
-2. Determine clip start/end timestamps cleanly around complete explanations of those main keywords. NEVER cut mid-sentence or mix unrelated topics into one clip.
-3. Ground every clip's title, hook, caption, and hashtags directly in its verified topic and main keywords.
-4. Timestamps MUST come strictly from the provided transcript lines and fit within the requested min and max duration.
+Critical Rules:
+1. DOMAIN & TOPIC GROUNDING:
+   - If the content is EDUCATIONAL (e.g., Python, Math, Biology, Finance, AI), extract the ACTUAL subject concepts and technical topics taught (e.g., "Variables", "Data Types", "Lists", "Functions", "Loops")—NEVER conversational filler ("shift enter", "put", "going", "like", "one", "allowed", "click", "guys").
+   - If the content is PROCEDURAL / STEP-BY-STEP (e.g., Makeup tutorial, Cooking recipe, Fitness, DIY), structure the clips cleanly as sequential STEPS performed in the video (e.g., topic/title starting with "Step 1: Primer Application", "Step 2: Foundation Blending", "Step 3: Eye Makeup & Liner") with the actual products, tools, or techniques as keywords.
+2. COMPLETE THOUGHTS ONLY: Cut clip timestamps cleanly around complete explanations or complete steps at sentence boundaries. NEVER cut mid-sentence.
+3. Ground titles, hooks, captions, and hashtags strictly in those verified topic/step keywords.
+4. Timestamps MUST come directly from the transcript lines and fit the min/max duration bounds.
 5. Return ONLY valid JSON matching the exact schema requested."""
 
 STOPWORDS: Set[str] = {
@@ -26,39 +29,118 @@ STOPWORDS: Set[str] = {
     "our", "ours", "his", "her", "hers", "its", "not", "but", "nor", "yet", "also",
     "only", "just", "very", "more", "most", "some", "such", "many", "much", "each",
     "every", "both", "few", "other", "another", "than", "then", "now", "here", "there",
-    # Conversational fillers & weak discourse verbs/nouns
+    # Spoken-transcript fillers, numbers, generic verbs, adjectives & UI noise
     "let", "lets", "using", "use", "used", "uses", "make", "makes", "making", "made",
     "get", "gets", "getting", "got", "give", "gives", "giving", "gave", "take", "takes",
-    "taking", "took", "come", "comes", "coming", "came", "want", "wants", "need", "needs",
-    "know", "knows", "knowing", "think", "thinks", "look", "looks", "looking", "see",
-    "sees", "seeing", "say", "says", "saying", "said", "tell", "tells", "talk", "talks",
-    "talking", "show", "shows", "showing", "keep", "keeps", "start", "starts", "work",
-    "works", "working", "today", "hello", "welcome", "guys", "everyone", "someone",
-    "something", "anything", "everything", "nothing", "thing", "things", "way", "ways",
-    "really", "actually", "basically", "literally", "simply", "probably", "maybe",
-    "especially", "particularly", "usually", "often", "always", "never", "still",
-    "even", "well", "okay", "right", "yeah", "first", "second", "third", "next",
-    "last", "finally", "already", "soon", "again", "back", "down", "inside", "outside",
-    "without", "within", "around", "because", "since", "although", "though", "however",
-    "therefore", "instead", "almost", "enough", "either", "neither", "able", "different",
-    "important", "understand", "covering", "covered", "cover", "explore", "exploring",
-    "comprehensive", "deep", "dive", "video", "clip", "session", "lecture", "episode",
-    "part", "step", "chapter", "example", "called", "mean", "means", "meaning",
+    "taking", "took", "come", "comes", "coming", "came", "want", "wants", "wanted",
+    "need", "needs", "needed", "know", "knows", "knowing", "knew", "think", "thinks",
+    "look", "looks", "looking", "looked", "see", "sees", "seeing", "saw", "say", "says",
+    "saying", "said", "tell", "tells", "telling", "told", "talk", "talks", "talking",
+    "show", "shows", "showing", "shown", "keep", "keeps", "keeping", "kept", "start",
+    "starts", "starting", "work", "works", "working", "put", "puts", "putting", "set",
+    "allow", "allows", "allowed", "allowing", "press", "pressing", "click", "clicking",
+    "hit", "hitting", "shift", "enter", "ctrl", "alt", "backspace", "spacebar", "mouse",
+    "going", "gonna", "wanna", "gotta", "kinda", "sort", "like", "likes", "liked",
+    "today", "hello", "welcome", "store", "stores", "stored", "storing", "cleanly",
+    "guys", "folks", "everyone", "someone", "something", "anything", "everything", "nothing",
+    "thing", "things", "way", "ways", "lot", "lots", "bit", "kind", "really", "actually",
+    "basically", "literally", "simply", "probably", "maybe", "especially", "particularly",
+    "usually", "often", "always", "never", "still", "even", "well", "okay", "right",
+    "yeah", "yes", "sure", "fine", "please", "thank", "thanks", "one", "two", "three",
+    "four", "five", "six", "seven", "eight", "nine", "ten", "hundred", "first", "second",
+    "third", "next", "last", "finally", "already", "soon", "again", "back", "down",
+    "inside", "outside", "without", "within", "around", "because", "since", "although",
+    "though", "however", "therefore", "instead", "almost", "enough", "either", "neither",
+    "able", "different", "same", "important", "understand", "covering", "covered", "cover",
+    "explore", "exploring", "comprehensive", "deep", "dive", "video", "clip", "session",
+    "lecture", "episode", "tutorial", "course", "class", "minute", "minutes", "part",
+    "step", "chapter", "example", "called", "mean", "means", "meaning", "good", "great",
+    "nice", "best", "better", "bad", "easy", "simple", "hard", "little", "big", "small",
+    "new", "old", "true", "false", "number", "numbers", "notice", "remember", "check",
+    "pretty", "quite", "rather", "easily", "quickly", "basically", "already", "run",
+    "running", "open", "opened", "close", "closed", "write", "writing", "wrote",
+    "subscribe", "channel", "comment", "below", "guys", "hey", "bye", "onto",
 }
 
-ANCHOR_WORDS: Set[str] = {
-    "architecture", "algorithm", "management", "optimization", "pipeline", "framework",
-    "principle", "strategy", "performance", "security", "database", "protocol",
-    "theorem", "equation", "formula", "mechanism", "workflow", "pattern", "design",
-    "analysis", "retention", "analytics", "automation", "scalability", "latency",
+# Domain concept glossaries: boosted strongly when detected in that domain
+DOMAIN_PROFILES: Dict[str, Dict[str, Any]] = {
+    "programming_python": {
+        "triggers": {"python", "jupyter", "colab", "pycharm", "vscode", "variable", "variables", "tuple", "tuples", "dictionary", "dictionaries", "list", "lists", "def", "function", "functions", "loop", "loops", "indentation", "pandas", "numpy"},
+        "procedural": False,
+        "concepts": {
+            "python", "variable", "variables", "data type", "data types", "string", "strings",
+            "integer", "integers", "float", "floats", "boolean", "booleans", "list", "lists",
+            "tuple", "tuples", "dictionary", "dictionaries", "set", "sets", "loop", "loops",
+            "for loop", "while loop", "function", "functions", "parameter", "parameters",
+            "argument", "arguments", "return value", "class", "classes", "object", "objects",
+            "inheritance", "module", "modules", "package", "packages", "pip", "syntax",
+            "indentation", "slicing", "indexing", "f-string", "operator", "operators",
+            "conditional", "if else", "elif", "recursion", "lambda", "list comprehension",
+            "exception handling", "try except", "file handling", "debugging", "print statement",
+            "input function", "type casting", "immutable", "mutable", "iteration", "oop",
+            "pandas", "numpy", "api", "fastapi", "database", "algorithm", "algorithms",
+        },
+    },
+    "makeup_beauty": {
+        "triggers": {"makeup", "primer", "foundation", "concealer", "eyeshadow", "eyeliner", "mascara", "lipstick", "lip gloss", "blush", "contour", "bronzer", "highlighter", "beauty blender", "setting spray", "setting powder", "brow", "skincare"},
+        "procedural": True,
+        "step_verbs": ("apply", "blend", "prep", "prime", "dab", "buff", "contour", "highlight", "line", "curl", "set", "dust", "sweep", "smudge"),
+        "concepts": {
+            "skincare", "cleanser", "moisturizer", "sunscreen", "spf", "primer", "color corrector",
+            "foundation", "concealer", "beauty blender", "Makeup sponge", "setting powder",
+            "loose powder", "compact powder", "contour", "bronzer", "blush", "highlighter",
+            "eyebrow", "eyebrows", "brow gel", "brow pencil", "eyeshadow", "crease", "cut crease",
+            "smokey eye", "eyeliner", "winged liner", "kajal", "mascara", "lashes", "false lashes",
+            "lip liner", "lipstick", "lip gloss", "lip balm", "setting spray", "hydrating mist",
+            "matte finish", "dewy finish", "undereye", "cheekbones", "jawline", "t-zone",
+        },
+    },
+    "cooking_culinary": {
+        "triggers": {"recipe", "cook", "cooking", "kitchen", "ingredients", "marinate", "preheat", "skillet", "sauce", "simmer", "saute", "bake", "batter", "dough", "seasoning"},
+        "procedural": True,
+        "step_verbs": ("chop", "dice", "slice", "marinate", "preheat", "heat", "saute", "fry", "simmer", "boil", "whisk", "mix", "fold", "knead", "bake", "roast", "garnish", "serve"),
+        "concepts": {
+            "ingredients", "marinade", "seasoning", "spices", "aromatics", "sauce", "broth",
+            "stock", "batter", "dough", "caramelize", "simmer", "saute", "tempering",
+            "roasting", "baking", "garnish", "plating", "emulsion", "reduction", "olive oil",
+            "garlic", "ginger", "butter", "flour", "yeast",
+        },
+    },
+    "science_academic": {
+        "triggers": {"photosynthesis", "chloroplast", "chlorophyll", "mitochondria", "equation", "theorem", "calculus", "derivative", "integral", "physics", "chemistry", "biology", "molecule", "atom", "neural network", "gradient descent", "machine learning"},
+        "procedural": False,
+        "concepts": {
+            "photosynthesis", "chloroplast", "chloroplasts", "chlorophyll", "mitochondria",
+            "cellular respiration", "enzyme", "enzymes", "dna", "rna", "protein synthesis",
+            "molecule", "atom", "electron", "thermodynamics", "velocity", "acceleration",
+            "gravity", "quantum", "calculus", "derivative", "integral", "probability",
+            "statistics", "theorem", "neural network", "neural networks", "backpropagation",
+            "gradient descent", "machine learning", "transformer", "attention mechanism",
+        },
+    },
+    "business_finance": {
+        "triggers": {"revenue", "profit", "valuation", "investing", "portfolio", "stock", "marketing", "funnel", "conversion", "roi", "startup", "branding", "finance", "compounding"},
+        "procedural": False,
+        "concepts": {
+            "marketing", "conversion rate", "sales funnel", "roi", "revenue", "profit margin",
+            "valuation", "compounding", "compound interest", "portfolio", "diversification",
+            "index fund", "etf", "budgeting", "cash flow", "liquidity", "branding",
+            "positioning", "customer acquisition", "retention", "unit economics",
+        },
+    },
 }
 
 TRANSITION_PHRASES = (
     "now let's", "now let us", "moving on", "let's understand", "let us understand",
-    "another ", "the second ", "the third ", "the first ", "first,", "second,", "third,",
-    "finally,", "in summary", "to summarize", "on the other hand", "however,",
-    "today we cover", "next,", "chapter ", "part ", "step ",
+    "next,", "after that", "once that", "step ", "part ", "chapter ", "finally,",
+    "in summary", "to summarize", "now apply", "now blend", "first,", "second,", "third,",
 )
+
+CONCEPT_CUES = [
+    re.compile(r"\bwhat (?:is|are) (?:a |an |the )?([a-z][a-z0-9\s-]{2,28}?)(?:[.,;?!]| in | is | are |$)", re.I),
+    re.compile(r"\b(?:called|known as|defined as|refers to) (?:a |an |the )?([a-z][a-z0-9\s-]{2,28}?)(?:[.,;?!]| and | that |$)", re.I),
+    re.compile(r"\b(?:learn about|talk about|understand|declare|create|using|apply|blend|apply some|grab your|take your|set with) (?:a |an |the |your |some )?([a-z][a-z0-9\s-]{2,28}?)(?:[.,;?!]| to | on | with | in |$)", re.I),
+]
 
 
 async def query_llm(prompt: str, system_prompt: str = SYSTEM_PROMPT, schema_model=None) -> Tuple[Optional[Dict[str, Any]], str]:
@@ -131,31 +213,86 @@ def _tokenize(text: str) -> List[str]:
     return [t.strip("-_") for t in tokens if len(t.strip("-_")) >= 3 and t.strip("-_") not in STOPWORDS]
 
 
-def _extract_candidate_phrases(text: str) -> List[str]:
-    """Extract clean single domain tokens + meaningful adjacent 2-word keyphrases."""
+def detect_content_profile(text: str, source_filename: str = "") -> Tuple[str, bool, Set[str]]:
+    """
+    Identify domain & whether the video is procedural/step-based (e.g. makeup, cooking)
+    using both cleaned filename context and spoken transcript cues.
+    """
+    title_clean = re.sub(r"[_\-\.\!]+", " ", (source_filename or "").lower())
+    combined = f"{title_clean} {text.lower()}"
+    best_domain = "general"
+    best_hits = 0
+
+    for dom, spec in DOMAIN_PROFILES.items():
+        hits = sum(2 if re.search(rf"\b{re.escape(tr)}\b", title_clean) else 1 for tr in spec["triggers"] if re.search(rf"\b{re.escape(tr)}\b", combined))
+        if hits > best_hits:
+            best_hits = hits
+            best_domain = dom
+
+    spec = DOMAIN_PROFILES.get(best_domain, {})
+    is_procedural = bool(spec.get("procedural", False))
+    if not is_procedural:
+        proc_hits = len(re.findall(r"\b(?:step\s+\d+|apply|blend|prep|dab|preheat|whisk|mix|stir|fold|contour|highlight)\b", combined))
+        if proc_hits >= 3:
+            is_procedural = True
+    return best_domain, is_procedural, set(spec.get("concepts", set()))
+
+
+def _extract_mid_sentence_proper_terms(text: str) -> Set[str]:
+    """Only match capitalized nouns inside sentences or uppercase acronyms (never Whisper sentence openers)."""
+    terms: Set[str] = set()
+    for sent in re.split(r"[.!?]+", text or ""):
+        words = sent.strip().split()
+        for w in words[1:]:  # Skip index 0 (sentence starter!)
+            clean = re.sub(r"[^A-Za-z0-9]", "", w)
+            if len(clean) >= 3 and (clean[0].isupper() or clean.isupper()):
+                low = clean.lower()
+                if low not in STOPWORDS:
+                    terms.add(low)
+    return terms
+
+
+def _extract_cue_concepts(text: str) -> Set[str]:
+    """Mine noun concepts directly from teaching & procedural cue patterns."""
+    found: Set[str] = set()
+    for pat in CONCEPT_CUES:
+        for m in pat.finditer(text or ""):
+            phrase = " ".join(_tokenize(m.group(1)))
+            if phrase and 1 <= len(phrase.split()) <= 3:
+                found.add(phrase.lower())
+    return found
+
+
+def _extract_candidate_phrases(text: str, domain_concepts: Optional[Set[str]] = None) -> List[str]:
     raw_words = re.findall(r"\b[a-zA-Z][a-zA-Z0-9_-]{1,}\b", (text or ""))
     unigrams = _tokenize(text)
-    bigrams: List[str] = []
+    dom_set = domain_concepts or set()
+    raw_bigrams: Dict[str, int] = {}
     for i in range(len(raw_words) - 1):
         w1 = raw_words[i].lower().strip("-_")
         w2 = raw_words[i + 1].lower().strip("-_")
-        if (
-            len(w1) >= 3
-            and len(w2) >= 3
-            and w1 not in STOPWORDS
-            and w2 not in STOPWORDS
-            and w1 != w2
-        ):
-            bigrams.append(f"{w1} {w2}")
+        if len(w1) >= 3 and len(w2) >= 3 and w1 not in STOPWORDS and w2 not in STOPWORDS and w1 != w2:
+            bg = f"{w1} {w2}"
+            raw_bigrams[bg] = raw_bigrams.get(bg, 0) + 1
+
+    # Keep only meaningful bigrams: curated multi-word domain concepts OR repeated phrases (>=2 hits)
+    bigrams: List[str] = []
+    for bg, cnt in raw_bigrams.items():
+        if bg in dom_set or cnt >= 2:
+            bigrams.extend([bg] * cnt)
+
+    low_txt = (text or "").lower()
+    for concept in dom_set:
+        if " " in concept and re.search(rf"\b{re.escape(concept)}\b", low_txt):
+            bigrams.append(concept)
     return unigrams + bigrams
 
 
-def build_idf_map(units: List[Dict[str, Any]]) -> Dict[str, float]:
-    """Compute smoothed IDF across transcript sentence units to downweight generic terms."""
+def build_idf_map(units: List[Dict[str, Any]], domain_concepts: Optional[Set[str]] = None) -> Dict[str, float]:
     n_docs = max(1, len(units))
     df: Dict[str, int] = {}
     for u in units:
-        terms = set(_extract_candidate_phrases(u.get("text", "")))
+        terms = set(_extract_candidate_phrases(u.get("text", ""), domain_concepts=domain_concepts))
         for term in terms:
             df[term] = df.get(term, 0) + 1
     return {term: math.log((n_docs + 1.0) / (cnt + 1.0)) + 1.0 for term, cnt in df.items()}
@@ -165,14 +302,18 @@ def extract_main_keywords(
     text: str,
     idf_map: Optional[Dict[str, float]] = None,
     limit: int = 5,
+    domain_concepts: Optional[Set[str]] = None,
 ) -> List[str]:
     """
-    Score and extract main domain keywords & bi-gram concepts using TF-IDF + phrase boost,
-    keeping non-overlapping high-signal concepts ordered by relevance.
+    Extract topic-accurate keywords & keyphrases:
+    - Eliminates Whisper sentence-start capitalization noise
+    - Strongly boosts verified domain concepts & teaching/procedural cue objects
+    - Ranks multi-word concepts & clean unigrams via TF-IDF
     """
     if not text or not text.strip():
         return []
-    candidates = _extract_candidate_phrases(text)
+    dom_set = {c.lower() for c in (domain_concepts or set())}
+    candidates = _extract_candidate_phrases(text, domain_concepts=dom_set)
     if not candidates:
         return []
 
@@ -180,30 +321,31 @@ def extract_main_keywords(
     for c in candidates:
         tf[c] = tf.get(c, 0) + 1
 
-    # Detect capitalized Proper/Technical terms in original text for bonus
-    proper_terms = {w.lower() for w in re.findall(r"\b[A-Z][A-Za-z0-9]{2,}\b", text)}
+    proper_terms = _extract_mid_sentence_proper_terms(text)
+    cue_concepts = _extract_cue_concepts(text)
+    total = max(1, len(candidates))
 
     scored: Dict[str, float] = {}
-    total = max(1, len(candidates))
     for term, count in tf.items():
         idf = idf_map.get(term, 1.4) if idf_map else 1.4
         score = (count / total) * idf
         words = term.split()
-        if len(words) == 2:
-            score *= 1.55  # Prefer specific multi-word concepts ("memory management", "event loops")
-        if any(w in ANCHOR_WORDS for w in words):
-            score *= 1.25
+        if term in dom_set:
+            score *= 3.8  # Priority for exact domain/curriculum concepts ("data types", "foundation", "variables")
+        elif term in cue_concepts:
+            score *= 1.8
+        elif len(words) == 2 and all(w in dom_set for w in words):
+            score *= 2.0
+        if len(words) == 2 and (term in dom_set or count >= 2):
+            score *= 1.35
         if any(w in proper_terms for w in words):
-            score *= 1.20
-        if len(term) >= 7:
-            score *= 1.08
+            score *= 1.25
         scored[term] = score
 
     ranked = sorted(scored.items(), key=lambda kv: (-kv[1], -len(kv[0]), kv[0]))
     chosen: List[str] = []
     covered_words: Set[str] = set()
 
-    # Pass 1: Prefer strong bi-grams and distinct unigrams without redundant overlap
     for term, _ in ranked:
         words = set(term.split())
         if len(words) == 2:
@@ -217,7 +359,6 @@ def extract_main_keywords(
         if len(chosen) >= limit:
             break
 
-    # Pass 2: Backfill up to limit if deduplication was too strict
     if len(chosen) < limit:
         for term, _ in ranked:
             if term not in chosen:
@@ -225,7 +366,7 @@ def extract_main_keywords(
             if len(chosen) >= limit:
                 break
 
-    return [t.title() if " " in t or t in proper_terms else t for t in chosen[:limit]]
+    return [_format_kw_label(t) for t in chosen[:limit]]
 
 
 def _jaccard(a: List[str], b: List[str]) -> float:
@@ -234,7 +375,11 @@ def _jaccard(a: List[str], b: List[str]) -> float:
 
 
 def _format_kw_label(kw: str) -> str:
-    return " ".join(w.upper() if len(w) <= 3 and w.isupper() else w.capitalize() for w in kw.strip().split())
+    acronyms = {"api", "sql", "html", "css", "json", "http", "spf", "oop", "dna", "rna", "roi", "etf", "seo"}
+    parts = []
+    for w in kw.strip().split():
+        parts.append(w.upper() if w.lower() in acronyms else w.capitalize())
+    return " ".join(parts)
 
 
 def merge_chunk_topics(raw_topics: List[Dict[str, Any]], max_clip_seconds: int) -> List[Dict[str, Any]]:
@@ -275,28 +420,34 @@ def _derive_labels(
     tone: str,
     language: str,
     idf_map: Optional[Dict[str, float]] = None,
+    domain_concepts: Optional[Set[str]] = None,
+    step_index: Optional[int] = None,
 ) -> Dict[str, Any]:
     sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", block_text) if len(s.strip()) > 10] or [block_text.strip()]
-    main_kws = extract_main_keywords(block_text, idf_map=idf_map, limit=5)
+    main_kws = extract_main_keywords(block_text, idf_map=idf_map, limit=5, domain_concepts=domain_concepts)
 
     p_kw = _format_kw_label(main_kws[0]) if main_kws else "Core Concept"
     s_kw = _format_kw_label(main_kws[1]) if len(main_kws) > 1 else ""
-    topic_name = f"{p_kw}: {s_kw}" if (s_kw and len(f"{p_kw}: {s_kw}") <= 44) else p_kw
+    base_topic = f"{p_kw} & {s_kw}" if (s_kw and len(f"{p_kw} & {s_kw}") <= 40) else p_kw
 
-    # Pick the sentence with highest concentration of the top keywords for headline/caption anchoring
-    kw_set = {w for k in main_kws[:3] for w in k.lower().split()}
-    best_sent = max(
-        sents,
-        key=lambda s: sum(1 for w in _tokenize(s) if w in kw_set) + (0.2 if s == sents[0] else 0.0),
-    )
-    clean_best = best_sent.rstrip(".!?")
-    title = clean_best[:62] if len(clean_best) <= 60 else f"{p_kw} — Key Breakdown"[:62]
+    if step_index is not None:
+        topic_name = f"Step {step_index}: {base_topic}"
+        title = f"Step {step_index}: {base_topic}"[:62]
+    else:
+        topic_name = base_topic
+        kw_set = {w for k in main_kws[:3] for w in k.lower().split()}
+        best_sent = max(
+            sents,
+            key=lambda s: sum(2 if w in (domain_concepts or set()) else 1 for w in _tokenize(s) if w in kw_set),
+        )
+        clean_best = best_sent.rstrip(".!?")
+        title = f"{p_kw}: {clean_best[:42]}"[:62] if p_kw.lower() not in clean_best.lower() else clean_best[:62]
 
     hook = (
-        f"Samjho {p_kw} ka main concept: {best_sent[:85]}" if language == "hinglish"
-        else f"Why {p_kw} changes everything here:" if tone == "genz"
-        else f"Strategic takeaway on {p_kw}:" if tone == "professional"
-        else f"Key Insight on {p_kw}: {best_sent[:95]}"
+        f"Samjho {topic_name}: {sents[0][:85]}" if language == "hinglish"
+        else f"{topic_name} — watch how cleanly this works:" if step_index is not None
+        else f"Key takeaway on {p_kw}: {sents[0][:95]}" if tone == "professional"
+        else f"Mastering {p_kw}: {sents[0][:95]}"
     )
     cap = " ".join(sents[:3])
     hashtags = [
@@ -323,28 +474,26 @@ def analyze_transcript_heuristic(
     min_clip_seconds: int,
     max_clip_seconds: int,
     max_clips: int,
+    source_filename: str = "",
 ) -> Dict[str, Any]:
     """
-    Keyword-first semantic segmentation:
-    1. Build TF-IDF map across the full transcript.
-    2. Extract main keywords per sentence unit.
-    3. Detect topic-keyword shifts cleanly at sentence boundaries to form topic blocks.
-    4. Cut and label each block strictly from its extracted topic keywords.
+    Domain-aware & Procedural-Step keyword-guided segmentation:
+    1. Detect subject domain + procedural workflow from source filename & transcript.
+    2. Build IDF + boost verified domain concepts / procedural targets.
+    3. Segment strictly at sentence boundaries when topic/step keywords shift.
     """
     units = build_sentence_units(segments)
     if not units:
         return {"summary": "No complete sentences detected in transcript.", "keywords": [], "topics": []}
 
-    idf_map = build_idf_map(units)
     full_text = " ".join(u["text"] for u in units)
-    global_kws = extract_main_keywords(full_text, idf_map=idf_map, limit=8)
+    domain, is_procedural, dom_concepts = detect_content_profile(full_text, source_filename=source_filename)
+    idf_map = build_idf_map(units, domain_concepts=dom_concepts)
+    global_kws = extract_main_keywords(full_text, idf_map=idf_map, limit=8, domain_concepts=dom_concepts)
 
-    # Pre-compute dominant keywords for every sentence unit before cutting clips
-    unit_kws: List[List[str]] = [extract_main_keywords(u["text"], idf_map=idf_map, limit=4) for u in units]
+    unit_kws: List[List[str]] = [extract_main_keywords(u["text"], idf_map=idf_map, limit=4, domain_concepts=dom_concepts) for u in units]
 
     blocks: List[List[Dict[str, Any]]] = [[units[0]]]
-    block_kw_sets: List[List[str]] = [list(unit_kws[0])]
-
     for idx in range(1, len(units)):
         prev, curr = units[idx - 1], units[idx]
         cur_blk = blocks[-1]
@@ -352,46 +501,56 @@ def analyze_transcript_heuristic(
         next_dur = curr["end"] - cur_blk[0]["start"]
 
         block_text_so_far = " ".join(u["text"] for u in cur_blk)
-        cur_block_kws = extract_main_keywords(block_text_so_far, idf_map=idf_map, limit=5)
+        cur_block_kws = extract_main_keywords(block_text_so_far, idf_map=idf_map, limit=5, domain_concepts=dom_concepts)
         next_kws = unit_kws[idx]
 
-        # Topic shift = low concept overlap between the active block's main keywords and next sentence's keywords
+        # Detect shift in primary topic concept or explicit procedural transition
+        primary_changed = bool(cur_block_kws and next_kws and cur_block_kws[0].lower() != next_kws[0].lower() and next_kws[0].lower() in dom_concepts)
         kw_overlap = _jaccard(cur_block_kws, next_kws)
-        explicit_shift = any(curr["text"].lower().startswith(p) for p in TRANSITION_PHRASES)
+        explicit_shift = any(curr["text"].lower().startswith(p) for p in TRANSITION_PHRASES) or bool(re.match(r"^(?:step\s+\d+|next\s+(?:we|apply|blend|use|let))", curr["text"].strip(), re.I))
         silence_gap = (curr["start"] - prev["end"]) >= 1.5
 
         if next_dur > max_clip_seconds:
             blocks.append([curr])
-            block_kw_sets.append(list(next_kws))
-        elif cur_dur >= min_clip_seconds and (kw_overlap < 0.14 or explicit_shift or silence_gap):
+        elif cur_dur >= min_clip_seconds and (primary_changed or kw_overlap < 0.16 or explicit_shift or silence_gap):
             blocks.append([curr])
-            block_kw_sets.append(list(next_kws))
         else:
             cur_blk.append(curr)
-            block_kw_sets[-1] = extract_main_keywords(f"{block_text_so_far} {curr['text']}", idf_map=idf_map, limit=5)
 
     topics: List[Dict[str, Any]] = []
-    for blk in blocks:
+    for step_idx, blk in enumerate(blocks, 1):
         bs, be = blk[0]["start"], blk[-1]["end"]
         if (be - bs) < min(5.0, float(min_clip_seconds)) and len(blocks) > 1:
             continue
         blk_text = " ".join(u["text"] for u in blk)
-        meta = _derive_labels(blk_text, tone, language, idf_map=idf_map)
-        kw_density = min(0.95, 0.52 + len(meta["keywords"]) * 0.06 + min(0.15, len(set(_tokenize(blk_text))) * 0.015))
+        meta = _derive_labels(
+            blk_text, tone, language, idf_map=idf_map,
+            domain_concepts=dom_concepts, step_index=(step_idx if is_procedural else None),
+        )
+        dom_hits = sum(1 for k in meta["keywords"] if k.lower() in dom_concepts)
+        richness = min(0.96, 0.55 + dom_hits * 0.10 + len(meta["keywords"]) * 0.04)
         topics.append({
             **meta,
             "start": round(bs, 2),
             "end": round(be, 2),
-            "importance": round(kw_density, 2),
-            "confidence": 0.72,
-            "reason": f"Keyword-guided topic segmentation ({', '.join(meta['keywords'][:3])}).",
+            "importance": round(richness, 2),
+            "confidence": 0.78 if dom_hits > 0 else 0.68,
+            "reason": f"{'Procedural step' if is_procedural else f'{domain} topic'} segmentation ({', '.join(meta['keywords'][:3])}).",
         })
 
     if len(topics) > max_clips:
-        topics = sorted(sorted(topics, key=lambda t: t["importance"], reverse=True)[:max_clips], key=lambda t: t["start"])
+        selected = sorted(sorted(topics, key=lambda t: t["importance"], reverse=True)[:max_clips], key=lambda t: t["start"])
+        if is_procedural:
+            for new_i, t in enumerate(selected, 1):
+                core_label = re.sub(r"^Step\s+\d+:\s*", "", t["topic"])
+                t["topic"] = f"Step {new_i}: {core_label}"
+                t["title"] = f"Step {new_i}: {core_label}"[:62]
+        topics = selected
+
     summary_terms = ", ".join(global_kws[:5]) if global_kws else "spoken content"
+    mode_tag = "Step-by-step procedural" if is_procedural else "Topic & keyword"
     return {
-        "summary": f"Topic & keyword breakdown covering {summary_terms} across {len(topics)} focused clips.",
+        "summary": f"{mode_tag} breakdown covering {summary_terms} across {len(topics)} focused clips.",
         "keywords": global_kws,
         "topics": topics,
     }
@@ -405,23 +564,33 @@ async def analyze_transcript(
     min_clip_seconds: int = 15,
     max_clip_seconds: int = 60,
     max_clips: int = 5,
+    source_filename: str = "",
 ) -> Tuple[Dict[str, Any], Optional[str]]:
     if not segments:
         return {"summary": "No speech transcript found.", "keywords": [], "topics": []}, "No speech segments available."
     provider = get_ai_provider()
     if provider is None:
         return (
-            analyze_transcript_heuristic(segments, tone, language, min_clip_seconds, max_clip_seconds, max_clips),
-            "AI API key not configured. Running local TF-IDF keyword-guided topic segmentation.",
+            analyze_transcript_heuristic(
+                segments, tone, language, min_clip_seconds, max_clip_seconds, max_clips, source_filename=source_filename
+            ),
+            "AI API key not configured. Running domain-aware TF-IDF keyword segmentation.",
         )
 
     units = build_sentence_units(segments)
-    idf_map = build_idf_map(units)
+    full_text = " ".join(u["text"] for u in units)
+    domain, is_procedural, dom_concepts = detect_content_profile(full_text, source_filename=source_filename)
+    idf_map = build_idf_map(units, domain_concepts=dom_concepts)
     chunks = chunk_transcript(units, max_chars=8500, overlap_units=3)
-    mode_instruction = (
-        "Focus on EDUCATIONAL VALUE: isolate distinct concepts, definitions, formulas, and explanations cleanly by topic keywords."
-        if purpose == "educational"
-        else "Focus on GENERAL AUDIENCE IMPACT: extract high-signal stories, core insights, and distinct topic hooks."
+
+    step_instruction = (
+        "THIS IS A PROCEDURAL / STEP-BY-STEP VIDEO (e.g., makeup, cooking, how-to): Extract clips sequentially as clear numbered Steps ('Step 1: ...', 'Step 2: ...') matching each action/product stage done in the video."
+        if is_procedural
+        else (
+            "Focus on EDUCATIONAL CONCEPTS: extract the exact subject topics taught (definitions, syntax, formulas, techniques) and cut complete explanations per topic."
+            if purpose == "educational"
+            else "Focus on MAIN TOPIC CONCEPTS & HIGH-SIGNAL INSIGHTS: extract core subject keywords per topic cleanly without conversational fillers."
+        )
     )
 
     all_topics: List[Dict[str, Any]] = []
@@ -434,17 +603,17 @@ async def analyze_transcript(
     for ch in chunks:
         lines = [f"[{u['start']:.2f}-{u['end']:.2f}] {u['text']}" for u in ch["units"]]
         chunk_text = " ".join(u["text"] for u in ch["units"])
-        hint_kws = extract_main_keywords(chunk_text, idf_map=idf_map, limit=8)
+        hint_kws = extract_main_keywords(chunk_text, idf_map=idf_map, limit=8, domain_concepts=dom_concepts)
         prev_ctx = f"Previous context:\n{ch['previous_context']}\n\n" if ch["previous_context"] else ""
-        prompt = f"""Analyze transcript chunk {ch['chunk_index'] + 1}/{len(chunks)} using TOPIC -> MAIN KEYWORDS -> CLIP BOUNDARIES.
-Candidate core keywords in this section: {', '.join(hint_kws)}.
-Extract up to {per_chunk} meaningful clips.
-Purpose: {purpose.upper()} ({mode_instruction})
+        prompt = f"""Source Video/Document: {source_filename or 'Uploaded Media'} | Detected Domain: {domain}
+Analyze chunk {ch['chunk_index'] + 1}/{len(chunks)} and extract up to {per_chunk} clips.
+Detected Domain Concepts: {', '.join(hint_kws)}.
+Instruction: {step_instruction}
 Tone: {tone} | Language: {language} | Duration: {min_clip_seconds}s-{max_clip_seconds}s.
 {prev_ctx}Lines:
 {chr(10).join(lines)}
 Return ONLY JSON matching:
-{{"summary": "...", "keywords": ["..."], "confidence_warning": null, "topics": [{{"topic": "...", "subtopic": "...", "start": 0.0, "end": 15.0, "title": "...", "hook": "...", "caption": "...", "hashtags": ["#Tag"], "keywords": ["main concept 1", "main concept 2"], "key_points": ["pt"], "importance": 0.9, "confidence": 0.92, "reason": "..."}}]}}"""
+{{"summary": "...", "keywords": ["..."], "confidence_warning": null, "topics": [{{"topic": "...", "subtopic": "...", "start": 0.0, "end": 15.0, "title": "...", "hook": "...", "caption": "...", "hashtags": ["#Tag"], "keywords": ["main keyword 1", "main keyword 2"], "key_points": ["pt"], "importance": 0.9, "confidence": 0.92, "reason": "..."}}]}}"""
         try:
             resp = await provider.generate_json(prompt=prompt, system_prompt=SYSTEM_PROMPT, schema_model=AITopicAnalysisResponse, timeout=25.0, max_retries=2)
             if resp.get("summary"):
@@ -457,15 +626,17 @@ Return ONLY JSON matching:
 
     if failed == len(chunks):
         return (
-            analyze_transcript_heuristic(segments, tone, language, min_clip_seconds, max_clip_seconds, max_clips),
-            f"AI analysis ({provider.name}) failed ({last_err}). Showing local keyword-guided fallback results.",
+            analyze_transcript_heuristic(
+                segments, tone, language, min_clip_seconds, max_clip_seconds, max_clips, source_filename=source_filename
+            ),
+            f"AI analysis ({provider.name}) failed ({last_err}). Showing domain-aware fallback results.",
         )
     merged = merge_chunk_topics(all_topics, max_clip_seconds=max_clip_seconds)
     warn = f"{failed}/{len(chunks)} chunks fell back ({last_err})." if failed else None
     comb_sum = " ".join(summaries[:3]).strip()
     verified_global = [k for k in dict.fromkeys(k.strip() for k in all_kws if k and k.strip()) if k.lower() not in STOPWORDS][:10]
     if not verified_global:
-        verified_global = extract_main_keywords(" ".join(u["text"] for u in units), idf_map=idf_map, limit=8)
+        verified_global = extract_main_keywords(full_text, idf_map=idf_map, limit=8, domain_concepts=dom_concepts)
     return {
         "summary": (comb_sum[:447] + "...") if len(comb_sum) > 450 else (comb_sum or "Context-aware topic breakdown completed."),
         "keywords": verified_global,

@@ -409,7 +409,46 @@ def test_topic_keyword_extraction_and_cutting():
     # Non-tech biology clip must not get #Coding injected
     bio_post = compose_post("linkedin", clips[1]["title"], clips[1]["caption"], clips[1]["hashtags"], key_points=clips[1]["key_points"])
     assert "#Coding" not in bio_post["hashtags"], bio_post["hashtags"]
-    print("[PASS] Topic-first keyword extraction, filler removal, and clean domain clip cutting")
+
+    # Scenario A: Realistic noisy Whisper Python lecture (reproducing Shift Enter / Put / going / like / One / allowed noise)
+    noisy_python_segments = [
+        {"start": 0.0, "end": 7.0, "text": "Put your cursor in the cell and press Shift Enter. One thing allowed is going to work like this."},
+        {"start": 7.0, "end": 16.0, "text": "In Python, variables store data types like strings and integers cleanly without extra boilerplate."},
+        {"start": 17.5, "end": 26.0, "text": "Now let's understand lists and dictionaries. A list stores ordered elements using square brackets."},
+        {"start": 26.0, "end": 35.0, "text": "Shift Enter again! One quick check: Python functions encapsulate reusable logic with parameters."},
+    ]
+    py_analysis = analyze_transcript_heuristic(
+        noisy_python_segments, tone="educational", language="english",
+        min_clip_seconds=12, max_clip_seconds=25, max_clips=4,
+        source_filename="Learn_Python_Basics_in_Just_20_Minutes!_360p.mp4",
+    )
+    py_low = {w.lower() for k in py_analysis["keywords"] for w in k.split()}
+    noise_words = {"shift", "enter", "put", "going", "like", "one", "allowed"}
+    assert not (py_low & noise_words), f"Spoken Whisper filler leaked into Python keywords: {py_analysis['keywords']}"
+    assert any(k in {"Variables", "Strings", "Integers", "Lists", "Dictionaries", "Functions", "Data Types", "Python"} for k in py_analysis["keywords"]), py_analysis["keywords"]
+
+    # Scenario B: Procedural Makeup tutorial -> Step 1, Step 2, Step 3 clips!
+    makeup_segments = [
+        {"start": 0.0, "end": 12.0, "text": "First apply a hydrating moisturizer and smoothing primer across your T-zone to prep the skin."},
+        {"start": 12.5, "end": 24.0, "text": "Next blend matte foundation and bright concealer under your eyes using a damp beauty blender."},
+        {"start": 25.0, "end": 37.0, "text": "Now sweep soft pink blush on your cheeks, add winged eyeliner, and finish with matte lipstick and setting spray."},
+    ]
+    mk_analysis = analyze_transcript_heuristic(
+        makeup_segments, tone="educational", language="english",
+        min_clip_seconds=10, max_clip_seconds=20, max_clips=4,
+        source_filename="Bridal_Makeup_Tutorial.mp4",
+    )
+    mk_clips = validate_and_rank(
+        mk_analysis["topics"], makeup_segments, total_duration=37.0,
+        scenes=[12.0, 25.0], min_clip_seconds=10, max_clip_seconds=20, max_clips=4,
+    )
+    assert len(mk_clips) >= 3, mk_clips
+    assert mk_clips[0]["topic"].startswith("Step 1:"), mk_clips[0]
+    assert mk_clips[1]["topic"].startswith("Step 2:"), mk_clips[1]
+    assert mk_clips[2]["topic"].startswith("Step 3:"), mk_clips[2]
+    all_mk_kws = " ".join(" ".join(c["keywords"]) for c in mk_clips).lower()
+    assert "primer" in all_mk_kws and "foundation" in all_mk_kws and ("lipstick" in all_mk_kws or "blush" in all_mk_kws), all_mk_kws
+    print("[PASS] Topic-first keyword extraction, filler removal, Python & Makeup step cutting")
 
 
 if __name__ == "__main__":

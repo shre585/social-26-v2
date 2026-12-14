@@ -95,7 +95,10 @@ async def regenerate_clips(req: RegenerateClipsRequest):
     raw_topics = job.get("topics") or []
     warning = job.get("warning")
     if not raw_topics:
-        analysis, warning = await analyze_transcript(segments, purpose, tone, language, req.min_clip_seconds, req.max_clip_seconds, req.max_clips)
+        analysis, warning = await analyze_transcript(
+            segments, purpose, tone, language, req.min_clip_seconds, req.max_clip_seconds, req.max_clips,
+            source_filename=str(job.get("filename") or ""),
+        )
         raw_topics = analysis.get("topics", [])
         job["topics"] = raw_topics
 
@@ -161,7 +164,10 @@ async def retry_ai_analysis(req: AnalyzeRetryRequest):
 
     checked = await provider.check_model_availability(timeout=8.0)
     model_name = checked.get("selected_model") or provider.get_selected_model()
-    analysis, warning = await analyze_transcript(segments, purpose, tone, language, min_s, max_s, max_c)
+    analysis, warning = await analyze_transcript(
+        segments, purpose, tone, language, min_s, max_s, max_c,
+        source_filename=str(job.get("filename") or ""),
+    )
     used_fb = bool(warning and "heuristic fallback" in warning.lower())
     ai_status_str = "heuristic_fallback" if used_fb else "ai"
 

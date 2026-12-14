@@ -2,14 +2,14 @@ import React from 'react';
 import { AlertTriangle, CheckCircle2, Circle, Loader2, XCircle } from 'lucide-react';
 
 const STAGES = [
-  { key: 'uploaded', label: 'Media Validated' },
-  { key: 'extracting_audio', label: 'Audio / Text Extraction' },
-  { key: 'transcribing', label: 'Timestamped Speech Transcription' },
-  { key: 'detecting_scenes', label: 'Scene Transition Detection' },
-  { key: 'analyzing_topics', label: 'AI Topic & Keyword Detection' },
-  { key: 'rendering_clips', label: 'FFmpeg Clip & Speed Rendering' },
-  { key: 'generating_extras', label: 'Quiz, Hooks & Newsletter Generation' },
-  { key: 'completed', label: 'Ready to Export' },
+  { key: 'queued', label: 'Pipeline Queued' },
+  { key: 'extract', label: 'Audio / Text Extraction' },
+  { key: 'transcribe', label: 'Timestamped Speech Transcription' },
+  { key: 'analyze', label: 'Topic & Keyword Detection' },
+  { key: 'scenes', label: 'Scene Transition Detection' },
+  { key: 'clips', label: 'FFmpeg Clip & Speed Rendering' },
+  { key: 'content', label: 'Quiz, Hooks & Post Generation' },
+  { key: 'finalize', label: 'Ready to Export' },
 ];
 
 export default function ProcessingStatus({ status }) {

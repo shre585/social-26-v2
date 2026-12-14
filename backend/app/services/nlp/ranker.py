@@ -4,6 +4,7 @@ from app.services.nlp.analyzer import (
     STOPWORDS,
     build_idf_map,
     build_sentence_units,
+    detect_content_profile,
     extract_main_keywords,
 )
 
@@ -17,6 +18,7 @@ def _verify_clip_keywords(
     clip_text: str,
     idf_map: Dict[str, float],
     limit: int = 5,
+    domain_concepts: set = None,
 ) -> List[str]:
     """
     Validate candidate keywords against the actual spoken transcript inside the clip,
@@ -41,7 +43,7 @@ def _verify_clip_keywords(
                 verified.append(cleaned)
 
     if len(verified) < 3:
-        extracted = extract_main_keywords(clip_text, idf_map=idf_map, limit=limit)
+        extracted = extract_main_keywords(clip_text, idf_map=idf_map, limit=limit, domain_concepts=domain_concepts)
         for ek in extracted:
             if ek.lower() not in seen:
                 seen.add(ek.lower())
@@ -110,7 +112,8 @@ def validate_and_rank(
         total_duration = float(segments[-1]["end"])
 
     units = build_sentence_units(segments)
-    idf_map = build_idf_map(units)
+    _, _, dom_concepts = detect_content_profile(" ".join(u["text"] for u in units))
+    idf_map = build_idf_map(units, domain_concepts=dom_concepts)
     unit_starts = [u["start"] for u in units]
     unit_ends = [u["end"] for u in units]
     all_starts = sorted(set(unit_starts + [float(s["start"]) for s in segments]))
@@ -154,7 +157,7 @@ def validate_and_rank(
         words = clip_text.split()
         speech_cov = sum(max(0.0, min(end, float(s["end"])) - max(start, float(s["start"]))) for s in segs)
 
-        verified_kws = _verify_clip_keywords(t.get("keywords") or [], clip_text, idf_map=idf_map, limit=5)
+        verified_kws = _verify_clip_keywords(t.get("keywords") or [], clip_text, idf_map=idf_map, limit=5, domain_concepts=dom_concepts)
         verified_hashtags = [
             "#" + "".join(w.capitalize() for w in re.sub(r"[^A-Za-z0-9\s]", "", k).split())
             for k in verified_kws
